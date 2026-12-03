@@ -1,0 +1,17 @@
+#!/bin/sh
+# Opens Neovim in a terminal window of its own, so that it acts as a normal app.
+# The window starts in the folder of the first file, or in the folder given, so
+# that Neovim takes that folder as the project.
+folder=$HOME
+for argument in "$@"; do
+    case $argument in
+    -*) continue ;;
+    esac
+    if [ -d "$argument" ]; then
+        folder=$argument
+    else
+        folder=$(dirname -- "$argument")
+    fi
+    break
+done
+exec kitty --class neovim --title Neovim --directory "$folder" nvim "$@"

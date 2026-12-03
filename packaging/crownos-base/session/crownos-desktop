@@ -6,6 +6,9 @@ export XDG_SESSION_TYPE=wayland
 export XDG_ICON_THEME=CrownOS-dark
 export CROWN_BACKEND=kms
 export LIBSEAT_BACKEND=logind
+# Draw with Vulkan unless the person picked another API. On Apple GPUs the GL
+# driver spends far more CPU per frame than the Vulkan one, and animations stutter.
+export CROWN_RENDER_API="${CROWN_RENDER_API:-vulkan}"
 
 /usr/lib/crownos/refresh-shipped-dotfiles || true
 

@@ -1,0 +1,143 @@
+#!/bin/bash
+# Makes and updates CrownOS app bundles in /Applications.
+#
+#   app-bundle sync                         mirror the GUI apps that packages install
+#   app-bundle make <desktop> <executable>  bundle an app with its own executable
+#
+# A bundle is a <Name>.app folder:
+#   run           a symlink to the real start command: the executable in the bundle (make)
+#                 or the program that the package installs (sync)
+#   icon.<ext>    the app icon, found in the icon themes
+#   <id>.desktop  a desktop entry that starts the real command and shows `icon.<ext>`.
+#                 Exec names the real file, not `run`, so the process keeps its own name.
+#   Info.ron      the manifest: format, name, id, kind (CrownOS or Package) and source
+# `sync` changes only bundles of kind Package. It never changes a CrownOS bundle.
+set -euo pipefail
+
+applications=${CROWNOS_APPLICATIONS:-/Applications}
+sources=${CROWNOS_DESKTOP_SOURCES:-/usr/share/applications}
+icon_roots=(/usr/share/icons/CrownOS-dark /usr/share/icons/hicolor /usr/share/icons/Adwaita /usr/share/icons)
+icon_sizes=(scalable 512x512 256x256 192x192 128x128 96x96 64x64 48x48)
+shopt -s nullglob
+
+desktop_value() {
+    sed -n "/^\[Desktop Entry\]/,/^\[/{s/^$2=//p}" "$1" | head -n 1
+}
+
+is_gui_app() {
+    [[ $(desktop_value "$1" Type) == Application ]] &&
+        [[ $(desktop_value "$1" NoDisplay) != true ]] &&
+        [[ $(desktop_value "$1" Hidden) != true ]] &&
+        [[ $(desktop_value "$1" Terminal) != true ]] &&
+        [[ -n $(desktop_value "$1" Name) ]]
+}
+
+bundle_kind() {
+    sed -n 's/^ *kind: *\([A-Za-z]*\).*/\1/p' "$1/Info.ron" 2>/dev/null | head -n 1
+}
+
+find_icon() {
+    local icon=$1 root size file
+    [[ -z $icon ]] && return 1
+    if [[ $icon == /* ]]; then
+        [[ -f $icon ]] && { printf '%s' "$icon"; return 0; }
+        return 1
+    fi
+    for root in "${icon_roots[@]}"; do
+        for size in "${icon_sizes[@]}"; do
+            for file in "$root/$size/apps/$icon".{svg,png} "$root/apps/$size/$icon".{svg,png}; do
+                [[ -f $file ]] && { printf '%s' "$file"; return 0; }
+            done
+        done
+    done
+    for file in /usr/share/pixmaps/"$icon".{svg,png}; do
+        [[ -f $file ]] && { printf '%s' "$file"; return 0; }
+    done
+    return 1
+}
+
+write_bundle() {
+    local desktop=$1 bundle=$2 kind=$3 command=$4 id name icon_file icon_path
+    id=$(basename -- "$desktop")
+    name=$(desktop_value "$desktop" Name)
+    mkdir -p -- "$bundle"
+    icon_path=
+    if icon_file=$(find_icon "$(desktop_value "$desktop" Icon)"); then
+        rm -f -- "$bundle"/icon.*
+        icon_path=$bundle/icon.${icon_file##*.}
+        ln -sfn -- "$icon_file" "$icon_path"
+    fi
+    ln -sfn -- "$command" "$bundle/run"
+    sed -E -e "/^\[Desktop Entry\]/,/^\[/{s|^Exec=[^ ]*|Exec=\"$command\"|" \
+        -e "${icon_path:+s|^Icon=.*|Icon=$icon_path|}}" "$desktop" >"$bundle/$id.new"
+    mv -f -- "$bundle/$id.new" "$bundle/$id"
+    cat >"$bundle/Info.ron" <<EOF
+(
+    format: 1,
+    name: "${name//\"/\\\"}",
+    id: "$id",
+    kind: $kind,
+    source: "$desktop",
+    command: "$command",
+)
+EOF
+}
+
+bundle_path() {
+    local name=${1//\//-}
+    printf '%s/%s.app' "$applications" "${name#.}"
+}
+
+owner_of_id() {
+    local bundle
+    for bundle in "$applications"/*.app; do
+        [[ -e $bundle/$1 ]] && { printf '%s' "$bundle"; return 0; }
+    done
+    return 1
+}
+
+sync_packages() {
+    local bundle source id program target existing
+    mkdir -p -- "$applications"
+    for bundle in "$applications"/*.app; do
+        [[ $(bundle_kind "$bundle") == Package ]] || continue
+        source=$(sed -n 's/^ *source: *"\(.*\)",$/\1/p' "$bundle/Info.ron")
+        if [[ -f $source ]] && is_gui_app "$source"; then
+            continue
+        fi
+        rm -rf -- "$bundle"
+    done
+    for source in "$sources"/*.desktop; do
+        is_gui_app "$source" || continue
+        id=$(basename -- "$source")
+        if existing=$(owner_of_id "$id"); then
+            [[ $(bundle_kind "$existing") == Package ]] || continue
+            bundle=$existing
+        else
+            bundle=$(bundle_path "$(desktop_value "$source" Name)")
+            [[ -e $bundle ]] && bundle="${bundle%.app} (${id%.desktop}).app"
+        fi
+        program=$(desktop_value "$source" Exec)
+        program=${program%% *}
+        target=$(command -v -- "$program" || true)
+        [[ -n $target ]] || continue
+        write_bundle "$source" "$bundle" Package "$target"
+    done
+}
+
+make_bundle() {
+    local desktop=$1 executable=$2 bundle binary
+    bundle=$(bundle_path "$(desktop_value "$desktop" Name)")
+    binary=$bundle/$(basename -- "$executable")
+    mkdir -p -- "$bundle"
+    install -m755 -- "$executable" "$binary.new"
+    mv -f -- "$binary.new" "$binary"
+    write_bundle "$desktop" "$bundle" CrownOS "$binary"
+    printf '%s' "$bundle"
+}
+
+case ${1:-} in
+    sync) sync_packages ;;
+    make) make_bundle "$2" "$3" ;;
+    *) echo "usage: app-bundle sync | make <desktop> <executable>" >&2; exit 2 ;;
+esac

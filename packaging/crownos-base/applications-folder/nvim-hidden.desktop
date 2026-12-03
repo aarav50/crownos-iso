@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Neovim (terminal)
+Exec=nvim %F
+Terminal=true
+NoDisplay=true

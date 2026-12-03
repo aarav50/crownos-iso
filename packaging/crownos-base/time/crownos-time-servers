@@ -1,0 +1,34 @@
+#!/bin/sh
+# Sets the time servers that systemd-timesyncd asks, then asks them again.
+#
+#   crownos-time-servers automatic        use the distribution's servers
+#   crownos-time-servers <host>...        use these servers, in this order
+#
+# Run as root through pkexec (polkit action org.crownos.time.servers).
+set -eu
+
+folder=/etc/systemd/timesyncd.conf.d
+file=$folder/50-crownos.conf
+
+if [ "$#" -eq 0 ]; then
+    echo "crownos-time-servers: name the servers, or say automatic" >&2
+    exit 2
+fi
+
+if [ "$1" = automatic ]; then
+    rm -f "$file"
+else
+    for host in "$@"; do
+        case $host in
+        *[!A-Za-z0-9.-]* | "" | .* | -*)
+            echo "crownos-time-servers: \"$host\" is not a server name" >&2
+            exit 2
+            ;;
+        esac
+    done
+    mkdir -p "$folder"
+    printf '# Written by CrownOS Settings, Date & Time.\n[Time]\nNTP=%s\n' "$*" >"$file.new"
+    mv -f "$file.new" "$file"
+fi
+
+systemctl restart systemd-timesyncd

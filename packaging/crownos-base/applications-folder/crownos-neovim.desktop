@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Neovim
+GenericName=Text Editor
+Comment=Edit text files in Neovim, in a window of its own
+Exec=/usr/lib/crownos/neovim-window %F
+Icon=nvim
+Terminal=false
+StartupWMClass=neovim
+Categories=Utility;TextEditor;Development;
+Keywords=Text;editor;vim;nvim;code;
+MimeType=text/plain;text/markdown;text/x-markdown;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/rust;text/x-rust;text/x-python;text/x-python3;text/x-script.python;text/x-shellscript;application/x-shellscript;text/x-toml;application/toml;application/json;application/x-yaml;application/yaml;text/x-yaml;application/xml;text/xml;text/css;text/javascript;application/javascript;text/x-go;text/x-java;text/x-lua;text/x-log;text/x-makefile;text/x-cmake;text/csv;text/x-diff;text/x-patch;text/x-tex;inode/directory;
